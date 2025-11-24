@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PROJECT D - Générateur de Facture</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+
+  <style>
+/* --- STYLE CARBONE RACING --- */
+body {
+  font-family: 'Segoe UI', sans-serif;
+  margin: 0;
+  padding: 10px;
+  color: #eee;
+
+  /* 🎨 Texture carbone (effet fibre tressée) */
+  background:
+    repeating-linear-gradient(
+      45deg,
+      #101010 0px,
+      #1a1a1a 4px,
+      #0f0f0f 8px
+    );
+
+  min-height: 100vh;
+  font-size: 13px;
+}
+
+.container {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  justify-content: center;
+}
+
+.form-section, .invoice {
+  background: rgba(25, 25, 25, 0.92);
+  border-radius: 8px;
+  padding: 10px;
+  backdrop-filter: blur(4px);
+
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  box-shadow: 0 2px 10px rgba(0,0,0,0.5);
+}
+
+.form-section {
+  width: 280px;
+}
+
+h1, h2, h3 {
+  margin: 0;
+  font-weight: 600;
+  text-transform: uppercase;
+  color: #fff;
+}
+
+h1 {
+  font-size: 18px;
+  color: #ff2d2d; /* accent rouge racing */
+}
+
+h2 {
+  font-size: 14px;
+  margin-bottom: 5px;
+  color: #00c8ff; /* bleu néon stylé */
+}
+
+label {
+  display: block;
+  margin-top: 5px;
+  font-size: 12px;
+  color: #ccc;
+}
+
+input, select {
+  width: 100%;
+  padding: 4px;
+  margin-top: 3px;
+  border: 1px solid #444;
+  border-radius: 4px;
+  background: #222;
+  color: #fff;
+  outline: none;
+  font-size: 12px;
+}
+
+input::placeholder {
+  color: #777;
+}
+
+.discount-row {
+  display: flex;
+  gap: 3px;
+}
+
+button {
+  margin-top: 6px;
+  padding: 5px 8px;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+
+  background: linear-gradient(90deg, #ff0000, #660000);
+  color: white;
+  font-size: 11px;
+  font-weight: bold;
+
+  transition: 0.2s;
+}
+
+button:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 0 6px rgba(255,0,0,0.4);
+}
+
+.invoice {
+  min-width: 340px;
+  color: #fff;
+  font-size: 12px;
+  padding: 12px;
+}
+
+.invoice table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 6px;
+}
+
+.invoice th, .invoice td {
+  border-bottom: 1px solid #333;
+  padding: 4px 5px;
+  text-align: left;
+}
+
+.address {
+  color: #bbb;
+  font-size: 11px;
+  margin-bottom: 6px;
+}
+
+.footer {
+  margin-top: 10px;
+  font-size: 10px;
+  color: #aaa;
+  text-align: center;
+}
+  </style>
+</head>
+
+<body>
+  <div class="container">
+    <div class="form-section">
+      <h2>🧾 Facture PROJECT D</h2>
+
+      <label>Client :</label>
+      <input type="text" id="client" placeholder="Nom du client">
+
+      <label>Véhicule :</label>
+      <input type="text" id="vehicule" placeholder="Ex : Nissan Skyline R34">
+
+      <label>Réduction :</label>
+      <div class="discount-row">
+        <input type="number" id="promoValue" value="0" min="0" step="0.01">
+        <select id="promoType">
+          <option value="%">%</option>
+          <option value="€">€</option>
+        </select>
+      </div>
+
+      <h3>🧰 Lignes</h3>
+      <div id="lines"></div>
+      <button id="addLine">➕ Ligne</button>
+
+      <div class="actions">
+        <button id="updatePreview">🔁 Actualiser</button>
+        <button id="downloadPdf">⬇️ PDF</button>
+      </div>
+    </div>
+
+    <div class="invoice" id="invoice">
+      <h1>PROJECT D Garage</h1>
+      <div class="address">Adresse : Vinewood</div>
+      <hr>
+
+      <p><strong>Client :</strong> <span id="clientPreview"></span></p>
+      <p><strong>Véhicule :</strong> <span id="vehiculePreview"></span></p>
+
+      <table>
+        <thead>
+          <tr><th>Désignation</th><th>Qté</th><th>PU (€)</th><th>Total (€)</th></tr>
+        </thead>
+        <tbody id="tableBody"></tbody>
+      </table>
+
+      <div class="totals">
+        <p>Sous-total : <span id="subtotal">0.00 €</span></p>
+        <p>TVA (10%) : <span id="tvaAmount">0.00 €</span></p>
+        <p>Réduction : <span id="discount">0.00 €</span></p>
+        <h3>Total TTC : <span id="total">0.00 €</span></h3>
+      </div>
+
+      <div class="footer">
+        Merci pour votre confiance — PROJECT D Garage, Vinewood 🌙
+      </div>
+    </div>
+  </div>
+
+  <script>
+function $(id){return document.getElementById(id)}
+
+let lineContainer = $("lines");
+
+function addLine(desc="", qty=1, pu=0){
+  const div = document.createElement("div");
+  div.className = "line";
+  div.innerHTML = `
+    <input type="text" class="desc" placeholder="Désignation" value="${desc}">
+    <input type="number" class="qty" value="${qty}" min="1" step="1">
+    <input type="number" class="pu" value="${pu}" min="0" step="0.01">
+    <button class="remove">❌</button>
+  `;
+  div.querySelector(".remove").onclick = () => div.remove();
+  lineContainer.appendChild(div);
+}
+
+$("addLine").onclick = () => addLine();
+
+addLine("Vidange huile moteur", 1, 75);
+
+$("updatePreview").onclick = updatePreview;
+$("downloadPdf").onclick = downloadPdf;
+
+function updatePreview(){
+  $("clientPreview").textContent = $("client").value;
+  $("vehiculePreview").textContent = $("vehicule").value;
+
+  let subtotal = 0;
+  let tbody = $("tableBody");
+  tbody.innerHTML = "";
+
+  document.querySelectorAll("#lines .line").forEach(line => {
+    let desc = line.querySelector(".desc").value;
+    let qty = parseFloat(line.querySelector(".qty").value);
+    let pu = parseFloat(line.querySelector(".pu").value);
+    let total = qty * pu;
+    subtotal += total;
+
+    let tr = document.createElement("tr");
+    tr.innerHTML = `<td>${desc}</td><td>${qty}</td><td>${pu.toFixed(2)}</td><td>${total.toFixed(2)}</td>`;
+    tbody.appendChild(tr);
+  });
+
+  let tvaAmount = subtotal * 0.10;
+
+  let promoValue = parseFloat($("promoValue").value) || 0;
+  let promoType = $("promoType").value;
+  let discount = promoType === "%" ? subtotal * promoValue / 100 : promoValue;
+
+  let total = subtotal + tvaAmount - discount;
+  if (total < 0) total = 0;
+
+  $("subtotal").textContent = subtotal.toFixed(2) + " €";
+  $("tvaAmount").textContent = tvaAmount.toFixed(2) + " €";
+  $("discount").textContent = discount.toFixed(2) + " €";
+  $("total").textContent = total.toFixed(2) + " €";
+}
+
+async function downloadPdf(){
+  await updatePreview();
+  const element = $("invoice");
+  const canvas = await html2canvas(element);
+  const imgData = canvas.toDataURL("image/png");
+  const pdf = new jspdf.jsPDF("p", "mm", "a4");
+  const imgWidth = 190;
+  const pageHeight = 295;
+  const imgHeight = canvas.height * imgWidth / canvas.width;
+  pdf.addImage(imgData, "PNG", 10, 10, imgWidth, imgHeight);
+  pdf.save("facture-projectd.pdf");
+}
+  </script>
+</body>
+</html>
